@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -11,56 +12,74 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
-var (
-	titleStyle = lipgloss.NewStyle().
+type styles struct {
+	titleStyle       lipgloss.Style
+	selectedRowStyle lipgloss.Style
+	normalStyle      lipgloss.Style
+	agentStyle       lipgloss.Style
+	projectStyle     lipgloss.Style
+	timeStyle        lipgloss.Style
+	modelStyle       lipgloss.Style
+	warnSizeStyle    lipgloss.Style
+	largeSizeStyle   lipgloss.Style
+	pathStyle        lipgloss.Style
+	helpStyle        lipgloss.Style
+	emptyStyle       lipgloss.Style
+}
+
+func newStyles(r *lipgloss.Renderer) styles {
+	return styles{
+		titleStyle: r.NewStyle().
 			Bold(true).
 			Foreground(lipgloss.Color("170")).
-			Padding(0, 0, 1, 0)
+			Padding(0, 0, 1, 0),
 
-	selectedRowStyle = lipgloss.NewStyle().
-				Foreground(lipgloss.Color("229")).
-				Background(lipgloss.Color("57")).
-				Bold(true)
+		selectedRowStyle: r.NewStyle().
+			Foreground(lipgloss.Color("229")).
+			Background(lipgloss.Color("57")).
+			Bold(true),
 
-	normalStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("241"))
+		normalStyle: r.NewStyle().
+			Foreground(lipgloss.Color("241")),
 
-	agentStyle = lipgloss.NewStyle().
+		agentStyle: r.NewStyle().
 			Foreground(lipgloss.Color("39")).
-			Bold(true)
+			Bold(true),
 
-	projectStyle = lipgloss.NewStyle().
+		projectStyle: r.NewStyle().
 			Foreground(lipgloss.Color("214")).
-			Bold(true)
+			Bold(true),
 
-	timeStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("243"))
+		timeStyle: r.NewStyle().
+			Foreground(lipgloss.Color("243")),
 
-	modelStyle = lipgloss.NewStyle().
+		modelStyle: r.NewStyle().
 			Foreground(lipgloss.Color("243")).
-			Italic(true)
+			Italic(true),
 
-	warnSizeStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("220"))
+		warnSizeStyle: r.NewStyle().
+			Foreground(lipgloss.Color("220")),
 
-	largeSizeStyle = lipgloss.NewStyle().
+		largeSizeStyle: r.NewStyle().
 			Foreground(lipgloss.Color("196")).
-			Bold(true)
+			Bold(true),
 
-	pathStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("244"))
+		pathStyle: r.NewStyle().
+			Foreground(lipgloss.Color("244")),
 
-	helpStyle = lipgloss.NewStyle().
+		helpStyle: r.NewStyle().
 			Foreground(lipgloss.Color("241")).
-			Margin(1, 0)
+			Margin(1, 0),
 
-	emptyStyle = lipgloss.NewStyle().
+		emptyStyle: r.NewStyle().
 			Foreground(lipgloss.Color("241")).
 			Italic(true).
-			Padding(1, 2)
-)
+			Padding(1, 2),
+	}
+}
 
 var agentLabels = map[session.Agent]string{
 	session.AgentClaude:      "claude",
@@ -149,22 +168,30 @@ func modelColumnWidth(sessions []session.Session) int {
 }
 
 type Model struct {
-	sessions    []session.Session
-	cursor      int
-	width       int
-	height      int
-	selected    *session.Session
-	quitting    bool
-	err         error
-	version     string
-	allProjects bool
+	styles       styles
+	colorProfile termenv.Profile
+	sessions     []session.Session
+	cursor       int
+	width        int
+	height       int
+	selected     *session.Session
+	quitting     bool
+	err          error
+	version      string
+	allProjects  bool
 }
 
 func NewModel(sessions []session.Session, version string, allProjects bool) Model {
+	return newModel(sessions, version, allProjects, lipgloss.DefaultRenderer())
+}
+
+func newModel(sessions []session.Session, version string, allProjects bool, r *lipgloss.Renderer) Model {
 	return Model{
-		sessions:    sessions,
-		version:     version,
-		allProjects: allProjects,
+		styles:       newStyles(r),
+		colorProfile: r.ColorProfile(),
+		sessions:     sessions,
+		version:      version,
+		allProjects:  allProjects,
 	}
 }
 
@@ -235,11 +262,11 @@ func (m Model) View() string {
 	if m.allProjects {
 		title += "  [all projects]"
 	}
-	b.WriteString(titleStyle.Render(title))
+	b.WriteString(m.styles.titleStyle.Render(title))
 	b.WriteString("\n")
 
 	if len(m.sessions) == 0 {
-		b.WriteString(emptyStyle.Render("No agent sessions found in this directory."))
+		b.WriteString(m.styles.emptyStyle.Render("No agent sessions found in this directory."))
 		b.WriteString("\n")
 		return b.String()
 	}
@@ -253,7 +280,7 @@ func (m Model) View() string {
 		if workDir == "" {
 			workDir = "(working directory unavailable)"
 		}
-		b.WriteString(ansi.Truncate(pathStyle.Render("  "+workDir), viewWidth, "…"))
+		b.WriteString(ansi.Truncate(m.styles.pathStyle.Render("  "+workDir), viewWidth, "…"))
 		b.WriteString("\n")
 	}
 	b.WriteString("\n")
@@ -264,23 +291,23 @@ func (m Model) View() string {
 		dateStr := s.UpdatedAt.Local().Format("2006-01-02 15:04:05")
 
 		agentText := padRight(fmt.Sprintf("[%s]", label), agentColumnWidth)
-		agentLabel := agentStyle.Render(agentText)
+		agentLabel := m.styles.agentStyle.Render(agentText)
 		sizeText := padLeft(formatSize(s.Size), sizeColumnWidth)
-		sizeLabel := timeStyle.Render(sizeText)
+		sizeLabel := m.styles.timeStyle.Render(sizeText)
 		switch {
 		case isLargeSize(s.Size):
-			sizeLabel = largeSizeStyle.Render(sizeText)
+			sizeLabel = m.styles.largeSizeStyle.Render(sizeText)
 		case isWarnSize(s.Size):
-			sizeLabel = warnSizeStyle.Render(sizeText)
+			sizeLabel = m.styles.warnSizeStyle.Render(sizeText)
 		}
 		title := s.Title
 
-		timeLabel := timeStyle.Render(dateStr)
+		timeLabel := m.styles.timeStyle.Render(dateStr)
 		modelLabel := ""
 		plainModelLabel := ""
 		if modelWidth > 0 {
 			modelText := padRight(formatModel(s.Model, modelWidth), modelWidth)
-			modelLabel = "  " + modelStyle.Render(modelText)
+			modelLabel = "  " + m.styles.modelStyle.Render(modelText)
 			plainModelLabel = "  " + modelText
 		}
 
@@ -295,7 +322,7 @@ func (m Model) View() string {
 			if project == "." || project == string(filepath.Separator) {
 				project = workDir
 			}
-			projectLabel = "  " + projectStyle.Render("["+project+"]")
+			projectLabel = "  " + m.styles.projectStyle.Render("["+project+"]")
 			plainProjectLabel = "  [" + project + "]"
 		}
 
@@ -310,23 +337,27 @@ func (m Model) View() string {
 			if rowWidth < 1 {
 				rowWidth = 1
 			}
-			row := ansi.Truncate("   "+plainLine, rowWidth, "…")
-			b.WriteString(selectedRowStyle.Width(rowWidth).Render(row))
+			prefix := "   "
+			if m.colorProfile == termenv.Ascii {
+				prefix = " > "
+			}
+			row := ansi.Truncate(prefix+plainLine, rowWidth, "…")
+			b.WriteString(m.styles.selectedRowStyle.Width(rowWidth).Render(row))
 		} else {
-			b.WriteString(normalStyle.Render("   ") + ansi.Truncate(line, available, "…"))
+			b.WriteString(m.styles.normalStyle.Render("   ") + ansi.Truncate(line, available, "…"))
 		}
 		b.WriteString("\n")
 	}
 
 	help := "  j/k or \u2191\u2193: navigate  enter: select  q/esc: quit"
-	b.WriteString(helpStyle.Render(ansi.Truncate(help, viewWidth, "…")))
+	b.WriteString(m.styles.helpStyle.Render(ansi.Truncate(help, viewWidth, "…")))
 
 	return b.String()
 }
 
 func Run(sessions []session.Session, w io.Writer, version string, allProjects bool) (*session.Session, error) {
 	p := tea.NewProgram(
-		NewModel(sessions, version, allProjects),
+		newModel(sessions, version, allProjects, newTerminalRenderer(w, os.Environ())),
 		tea.WithOutput(w),
 	)
 

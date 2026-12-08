@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-08
+
+### Fixed
+- Detect TUI colors on the actual display output using terminal capabilities and environment hints, retaining basic ANSI colors for unknown terminal names. Show a selection marker when colors are disabled or unavailable.
+
 ## [0.7.0] - 2026-10-15
 
 ### Added
@@ -96,7 +101,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Initial release: list and resume sessions of Claude Code, OpenCode, Aider, Codex and Antigravity CLI from the current directory with a keyboard-driven TUI.
 
-[Unreleased]: https://github.com/fukuyori/Agent-Resume/compare/0.7.0...HEAD
+[Unreleased]: https://github.com/fukuyori/Agent-Resume/compare/0.7.1...HEAD
+[0.7.1]: https://github.com/fukuyori/Agent-Resume/compare/0.7.0...0.7.1
 [0.7.0]: https://github.com/fukuyori/Agent-Resume/compare/0.6.1...0.7.0
 [0.6.1]: https://github.com/fukuyori/Agent-Resume/compare/0.6.0...0.6.1
 [0.6.0]: https://github.com/fukuyori/Agent-Resume/compare/9cd65bc...0.6.0

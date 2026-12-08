@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"io"
 	"strings"
 	"testing"
 
 	"agres/internal/session"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 )
 
 func TestAllProjectsViewShowsWorkingDirectory(t *testing.T) {
@@ -31,10 +33,14 @@ func TestSelectedRowUsesFullLineHighlightWithoutCursorMarker(t *testing.T) {
 		Title:   "selected session",
 		WorkDir: "/projects/example",
 	}}
-	m := NewModel(sessions, "0.4.0", true)
+	r := newTerminalRenderer(io.Discard, []string{"TERM=xterm-256color", "CLICOLOR_FORCE=1"})
+	m := newModel(sessions, "0.4.0", true, r)
 	m.width = 60
 
 	view := m.View()
+	if !strings.Contains(view, "48;5;57") {
+		t.Fatalf("selected row has no background color: %q", view)
+	}
 	if strings.Contains(view, " > ") {
 		t.Fatalf("selected row still contains cursor marker: %q", view)
 	}
@@ -47,6 +53,41 @@ func TestSelectedRowUsesFullLineHighlightWithoutCursorMarker(t *testing.T) {
 		}
 	}
 	t.Fatal("selected row was not rendered")
+}
+
+func TestMonochromeSelectionRemainsVisibleWhenCursorMoves(t *testing.T) {
+	r := newTerminalRenderer(io.Discard, []string{"NO_COLOR=1"})
+	if r.ColorProfile() != termenv.Ascii {
+		t.Fatal("NO_COLOR did not disable colors")
+	}
+	m := newModel([]session.Session{
+		{Agent: session.AgentCodex, Title: "first"},
+		{Agent: session.AgentClaude, Title: "second"},
+	}, "test", false, r)
+	m.width = 80
+	for cursor := 0; cursor < 2; cursor++ {
+		m.cursor = cursor
+		view := m.View()
+		if view != ansi.Strip(view) {
+			t.Fatalf("monochrome view contains escape sequences: %q", view)
+		}
+		rows := 0
+		for _, line := range strings.Split(view, "\n") {
+			if !strings.Contains(line, "[codex]") && !strings.Contains(line, "[claude]") {
+				continue
+			}
+			if strings.HasPrefix(line, " > ") != (rows == cursor) {
+				t.Fatalf("wrong selection marker for cursor %d: %q", cursor, line)
+			}
+			if ansi.StringWidth(line) > m.width {
+				t.Fatalf("row exceeds terminal width: %q", line)
+			}
+			rows++
+		}
+		if rows != 2 {
+			t.Fatalf("rendered %d session rows; want 2", rows)
+		}
+	}
 }
 
 func TestAllProjectsViewHasStableHeightWhenCursorMoves(t *testing.T) {
